@@ -3,3 +3,4 @@
 /.vscode
 /malyan-factory-marlin-source/MM32-F070-DELTA-M200v3/Projects/EWARM/DEBUG/**
 /malyan-factory-marlin-source/MM32-F070-DELTA-M200v3/Projects/EWARM/DEBUG/Exe
+/build/malyan-gcc/

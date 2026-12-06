@@ -34,7 +34,7 @@ Here are some standard links for getting your machine calibrated:
 //
 // Enable DELTA kinematics and most of the default configuration for Deltas
 //#define DELTA
-//#define MESH_BED_LEVELING    // Enable mesh bed leveling.
+#define MESH_BED_LEVELING    // Enable sensorless manual mesh bed leveling.
 
 #if ENABLED(DELTA)
 #define sq(x) ((x)*(x))
@@ -485,13 +485,13 @@ Here are some standard links for getting your machine calibrated:
 #endif  // MANUAL_BED_LEVELING
 
 #if ENABLED(MESH_BED_LEVELING)
-  #define MESH_MIN_X 10
-  #define MESH_MAX_X 120//(X_MAX_POS - MESH_MIN_X)
-  #define MESH_MIN_Y 0
-  #define MESH_MAX_Y 120-25//(Y_MAX_POS - MESH_MIN_Y)
-  #define MESH_NUM_X_POINTS 2  // Don't use more than 7 points per axis, implementation limited.
-  #define MESH_NUM_Y_POINTS 2
-  #define MESH_HOME_SEARCH_Z 0//-1.2//-0.8  // Z after Home, bed somewhere below but above 0.0.
+  #define MESH_MIN_X 15
+  #define MESH_MAX_X 105
+  #define MESH_MIN_Y 15
+  #define MESH_MAX_Y 105
+  #define MESH_NUM_X_POINTS 3
+  #define MESH_NUM_Y_POINTS 3
+  #define MESH_HOME_SEARCH_Z 0.5
 
 #endif  // MESH_BED_LEVELING
 

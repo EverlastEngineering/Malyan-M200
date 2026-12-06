@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Generated upload file: edit this template and source assets, then run build-webui.ps1. -->
 <html lang="en">
     <head>
         <meta charset="utf-8">
@@ -12,7 +13,27 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/dropzone/4.3.0/min/dropzone.min.css" />
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-slider/10.6.0/css/bootstrap-slider.min.css" />
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/EverlastEngineering/Malyan-M200@release/Web-UI/source/webui.css" />
-        <!-- <link rel="stylesheet" href="source/webui.css" />         -->
+        <style>
+.rate .center-block { width: 320px; }
+
+#bed-mesh { margin-bottom: 20px; }
+.mesh-actions { margin: 10px 0; }
+.mesh-actions button { margin: 2px; }
+.mesh-grid { max-width: 600px; margin: 0 auto; }
+.mesh-grid-row {
+    display: flex;
+    justify-content: center;
+}
+.mesh-point {
+    flex: 1;
+    min-width: 0;
+    padding: 5px;
+    border: 1px solid #e3e3e3;
+    text-align: center;
+}
+.mesh-point button { margin-left: 4px; }
+
+</style>
         <link rel="icon" type="image/png" sizes="32x32" href="https://everlastengineering.com/favicon.ico" />
 		<meta name="msapplication-TileColor" content="#2d89ef">
 		<meta name="theme-color" content="#a8a8a8">
@@ -135,8 +156,9 @@
             </div>
             <div class="row rate">
                 <div class="btn-group center-block" title="Movement Interval" role="group">
+                  <button type="button" class="btn btn-default" data-rate="0.025">0.025</button>
                   <button type="button" class="btn btn-default" data-rate="0.1">0.1</button>
-                  <button type="button" class="btn btn-default" data-rate="1">0.5</button>
+                  <button type="button" class="btn btn-default" data-rate="0.5">0.5</button>
                   <button type="button" class="btn btn-default" data-rate="1">1</button>
                   <button type="button" class="btn btn-default" data-rate="5">5</button>
                   <button type="button" class="btn btn-default active" data-rate="10">10</button>
@@ -193,6 +215,49 @@
     </div>  
 
     <div class="row">
+        <div class="col-xs-12">
+            <div class="well" id="bed-mesh">
+                <h4 class="text-center">Bed Mesh</h4>
+                <p>Paper-free calibration: upload and run <code>bed-mesh-reset.gcode</code> once, then print <code>bed-mesh-test.gcode</code>. At each labelled 30-second pause, use that point's - / + buttons while judging the line: - lowers the nozzle; + raises it. Repeat the test to refine the same mesh. No paper is needed. The Paper Probe Wizard below is a separate, optional method.</p>
+                <div class="text-center mesh-actions">
+                    <button class="btn btn-primary" id="mesh-start" type="button">Paper Probe Wizard</button>
+                    <button class="btn btn-default" id="mesh-next" type="button">Capture / Next Point</button>
+                    <button class="btn btn-warning" id="mesh-cancel" type="button">Cancel</button>
+                    <button class="btn btn-success" id="mesh-save" type="button">Save Mesh</button>
+                    <button class="btn btn-default" id="mesh-report" type="button">Report</button>
+                    <button class="btn btn-default" id="mesh-enable" type="button">Enable</button>
+                    <button class="btn btn-default" id="mesh-disable" type="button">Disable</button>
+                </div>
+                <div class="text-center mesh-actions">
+                    <span>Manual point Z:</span>
+                    <button class="btn btn-default" id="mesh-z-down-coarse" type="button" title="Lower nozzle by 0.25 mm">Z -0.25</button>
+                    <button class="btn btn-default" id="mesh-z-up-coarse" type="button" title="Raise nozzle by 0.25 mm">Z +0.25</button>
+                    <button class="btn btn-default" id="mesh-z-down" type="button" title="Lower nozzle by 0.025 mm">Z -0.025</button>
+                    <button class="btn btn-default" id="mesh-z-up" type="button" title="Raise nozzle by 0.025 mm">Z +0.025</button>
+                    <span>For the line test, use the buttons in the cell currently being printed:</span>
+                </div>
+                <div class="mesh-grid" aria-label="Mesh adjustment points">
+                    <div class="mesh-grid-row">
+                        <div class="mesh-point">X0 Y0 <button class="btn btn-xs btn-default mesh-adjust" data-x="0" data-y="0" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="0" data-y="0" data-z="0.025">+</button></div>
+                        <div class="mesh-point">X1 Y0 <button class="btn btn-xs btn-default mesh-adjust" data-x="1" data-y="0" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="1" data-y="0" data-z="0.025">+</button></div>
+                        <div class="mesh-point">X2 Y0 <button class="btn btn-xs btn-default mesh-adjust" data-x="2" data-y="0" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="2" data-y="0" data-z="0.025">+</button></div>
+                    </div>
+                    <div class="mesh-grid-row">
+                        <div class="mesh-point">X0 Y1 <button class="btn btn-xs btn-default mesh-adjust" data-x="0" data-y="1" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="0" data-y="1" data-z="0.025">+</button></div>
+                        <div class="mesh-point">X1 Y1 <button class="btn btn-xs btn-default mesh-adjust" data-x="1" data-y="1" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="1" data-y="1" data-z="0.025">+</button></div>
+                        <div class="mesh-point">X2 Y1 <button class="btn btn-xs btn-default mesh-adjust" data-x="2" data-y="1" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="2" data-y="1" data-z="0.025">+</button></div>
+                    </div>
+                    <div class="mesh-grid-row">
+                        <div class="mesh-point">X0 Y2 <button class="btn btn-xs btn-default mesh-adjust" data-x="0" data-y="2" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="0" data-y="2" data-z="0.025">+</button></div>
+                        <div class="mesh-point">X1 Y2 <button class="btn btn-xs btn-default mesh-adjust" data-x="1" data-y="2" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="1" data-y="2" data-z="0.025">+</button></div>
+                        <div class="mesh-point">X2 Y2 <button class="btn btn-xs btn-default mesh-adjust" data-x="2" data-y="2" data-z="-0.025">-</button><button class="btn btn-xs btn-default mesh-adjust" data-x="2" data-y="2" data-z="0.025">+</button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
         <div class="col-xs-12 col-md-4 sd-files">
             <p class="refresh"><span class="glyphicon glyphicon-refresh" aria-hidden="true"></span> SD Card Files</p>
             <div class="img-rounded filemanager">
@@ -224,6 +289,69 @@
     <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-slider/10.6.0/bootstrap-slider.min.js"></script>
     <script type="text/javascript" src="https://cdn.jsdelivr.net/gh/EverlastEngineering/Malyan-M200@release/Web-UI/source/web_socket.js"></script>
     <script type="text/javascript" src="https://cdn.jsdelivr.net/gh/EverlastEngineering/Malyan-M200@release/Web-UI/source/webui.js"></script>
-    <!-- <script type="text/javascript" src="source/webui.js"></script> -->
+    <script type="text/javascript">
+window.startup = function() {};
+
+$(document).ready(function() {
+	$("#mesh-start").click(function() {
+		if ($("#stat").text() == "Printing") {
+			feedback("Cannot start manual mesh probing during a print.");
+			return;
+		}
+		setPositioning = false;
+		sendCmd("G29 S1", "Start manual bed mesh probing");
+	});
+
+	$("#mesh-next").click(function() {
+		setPositioning = false;
+		sendCmd("G29 S2", "Capture mesh point and move to the next point");
+	});
+
+	$("#mesh-cancel").click(function() {
+		setPositioning = false;
+		sendCmd("G29 S4", "Cancel manual mesh probing");
+	});
+
+	$("#mesh-save").click(function() {
+		sendCmd("M500", "Save mesh and printer settings");
+	});
+
+	$("#mesh-report").click(function() {
+		sendCmd("G29 S0", "Report mesh");
+	});
+
+	$("#mesh-enable").click(function() {
+		sendCmd("M420 S1", "Enable mesh compensation");
+	});
+
+	$("#mesh-disable").click(function() {
+		sendCmd("M420 S0", "Disable mesh compensation");
+	});
+
+	$("#mesh-z-down").click(function() {
+		sendCmd("M290 Z-0.025", "Lower nozzle 0.025 mm");
+	});
+
+	$("#mesh-z-up").click(function() {
+		sendCmd("M290 Z0.025", "Raise nozzle 0.025 mm");
+	});
+
+	$("#mesh-z-down-coarse").click(function() {
+		sendCmd("M290 Z-0.25", "Lower nozzle 0.25 mm");
+	});
+
+	$("#mesh-z-up-coarse").click(function() {
+		sendCmd("M290 Z0.25", "Raise nozzle 0.25 mm");
+	});
+
+	$(document).on("click", ".mesh-adjust", function() {
+		var x = $(this).attr("data-x");
+		var y = $(this).attr("data-y");
+		var z = $(this).attr("data-z");
+		sendCmd("M421 X" + x + " Y" + y + " Z" + z + " R1", "Adjust mesh point X" + x + " Y" + y + " by " + z + " mm");
+	});
+});
+
+</script>
     </body>
 </html>

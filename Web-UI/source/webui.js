@@ -346,13 +346,6 @@ function sendCmd(code, comment, type) {
 	scrollConsole();
 }
 
-function startup() {
-	if ($("#stat").text() != 'Printing') {
-		sendCmd('M563 S5', 'Enable faster Wi-Fi file uploads');
-		setTimeout(refreshSD,500);
-	}
-}
-
 function playSound() {
 	const audio = new Audio("https://github.com/EverlastEngineering/Malyan-M200/raw/refs/heads/main/Web-UI/source/tone.mp3");
 	audio.play();
@@ -367,12 +360,12 @@ function initWebSocket() {
 		connecting = true;
 		ws = new WebSocket('ws://' + url + ':81');
 		feedback('Connecting...');
+		// Keep connection setup read-only; baud changes and SD scans remain user-triggered.
 		ws.onopen = function(a) {
 			//console.log(a);
 			feedback('Connection established.');
 			connected = true;
 			connecting = false;
-			startup();
 		};
 		ws.onmessage = function(a) {
 			//console.log(a);
