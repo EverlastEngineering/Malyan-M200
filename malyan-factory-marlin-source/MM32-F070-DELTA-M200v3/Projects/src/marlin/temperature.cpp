@@ -64,7 +64,7 @@ float current_temperature_bed = 0.0;
   unsigned char fanSpeedSoftPwm;
 #endif
 
-unsigned char soft_pwm_bed;
+volatile unsigned char soft_pwm_bed;
 
 #if ENABLED(BABYSTEPPING)
   volatile int babystepsTodo[3] = { 0 };
@@ -126,7 +126,7 @@ static volatile bool temp_meas_ready = false;
 #else //PIDTEMPBED
   static millis_t  next_bed_check_ms;
 #endif //PIDTEMPBED
-static unsigned char soft_pwm[MAX_EXTRUDERS];
+static volatile unsigned char soft_pwm[MAX_EXTRUDERS];
 
 #if ENABLED(FAN_SOFT_PWM)
   static unsigned char soft_pwm_fan;
@@ -207,7 +207,7 @@ void PID_autotune(float temp, int extruder, int ncycles) {
   int cycles = 0;
   bool heating = true;
 
-  millis_t temp_ms = millis(), t1 = temp_ms, t2 = temp_ms;
+  millis_t temp_ms = millis(), t1 = temp_ms, t2 = temp_ms, last_sample_ms = temp_ms;
   long t_high = 0, t_low = 0;
 
   long bias, d;
@@ -219,12 +219,19 @@ void PID_autotune(float temp, int extruder, int ncycles) {
     millis_t next_auto_fan_check_ms = temp_ms + 2500;
   #endif
 
-  if (extruder >= EXTRUDERS
+  if (extruder >= EXTRUDERS || extruder < -1
     #if !HAS_TEMP_BED
        || extruder < 0
     #endif
   ) {
     SERIAL_ECHOLN(MSG_PID_BAD_EXTRUDER_NUM);
+    return;
+  }
+
+  const float min_temp = extruder < 0 ? BED_MINTEMP : minttemp[extruder];
+  const float max_temp = extruder < 0 ? BED_MAXTEMP : maxttemp[extruder];
+  if (!(temp > min_temp && temp <= max_temp - 20) || ncycles < 3) {
+    SERIAL_ECHOLN("PID autotune: invalid temperature or fewer than 3 cycles");
     return;
   }
 
@@ -243,8 +250,15 @@ void PID_autotune(float temp, int extruder, int ncycles) {
     millis_t ms = millis();
     IWDG_ReloadCounter();
 
+    if (!IsRunning() || ms - last_sample_ms > 2000) {
+      disable_all_heaters();
+      SERIAL_ECHOLN("PID autotune aborted: printer stopped or temperature samples lost");
+      return;
+    }
+
     if (temp_meas_ready) { // temp sample ready
       updateTemperaturesFromRawValues();
+      last_sample_ms = ms;
 
       input = (extruder < 0) ? current_temperature_bed : current_temperature[extruder];
 
@@ -287,23 +301,26 @@ void PID_autotune(float temp, int extruder, int ncycles) {
             SERIAL_PROTOCOLPGM(MSG_T_MIN);  SERIAL_PROTOCOL(min);
             SERIAL_PROTOCOLPGM(MSG_T_MAX);  SERIAL_PROTOCOLLN(max);
             if (cycles > 2) {
+              if (max <= min || t_low + t_high <= 0) {
+                disable_all_heaters();
+                SERIAL_ECHOLN("PID autotune aborted: invalid oscillation");
+                return;
+              }
               Ku = (4.0 * d) / (3.14159265 * (max - min) / 2.0);
               Tu = ((float)(t_low + t_high) / 1000.0);
               SERIAL_PROTOCOLPGM(MSG_KU); SERIAL_PROTOCOL(Ku);
               SERIAL_PROTOCOLPGM(MSG_TU); SERIAL_PROTOCOLLN(Tu);
               Kp = 0.6 * Ku;
-              //Ki = 2 * Kp / Tu;
               Kd = Kp * Tu / 8;
-              Ki = (2 * Kp / Tu)*0.01;
+              Ki = 2 * Kp / Tu;
               SERIAL_PROTOCOLLNPGM(MSG_CLASSIC_PID);
               SERIAL_PROTOCOLPGM(MSG_KP); SERIAL_PROTOCOLLN(Kp);
               SERIAL_PROTOCOLPGM(MSG_KI); SERIAL_PROTOCOLLN(Ki);
               SERIAL_PROTOCOLPGM(MSG_KD); SERIAL_PROTOCOLLN(Kd);
 #if 1
               Kp = 0.33*Ku;
-              //Ki = Kp/Tu;
               Kd = Kp*Tu/3;
-              Ki = (Kp/Tu)*0.01;
+              Ki = Kp/Tu;
               SERIAL_PROTOCOLLNPGM(" Some overshoot ");
               SERIAL_PROTOCOLPGM(" Kp: "); SERIAL_PROTOCOLLN(Kp);
               SERIAL_PROTOCOLPGM(" Ki: "); SERIAL_PROTOCOLLN(Ki);
@@ -334,6 +351,7 @@ void PID_autotune(float temp, int extruder, int ncycles) {
     }
     #define MAX_OVERSHOOT_PID_AUTOTUNE 20
     if (input > temp + MAX_OVERSHOOT_PID_AUTOTUNE) {
+      disable_all_heaters();
       SERIAL_PROTOCOLLNPGM(MSG_PID_TEMP_TOO_HIGH);
       return;
     }
@@ -357,10 +375,12 @@ void PID_autotune(float temp, int extruder, int ncycles) {
     } // every 2 seconds
     // Over 2 minutes?
     if (((ms - t1) + (ms - t2)) > (10L * 60L * 1000L * 2L)) {
+      disable_all_heaters();
       SERIAL_PROTOCOLLNPGM(MSG_PID_TIMEOUT);
       return;
     }
     if (cycles > ncycles) {
+      disable_all_heaters();
       SERIAL_PROTOCOLLNPGM("PID autotune finished.");
       /*SERIAL_PROTOCOLLNPGM(MSG_PID_AUTOTUNE_FINISHED);
       const char* estring = extruder < 0 ? "bed" : "";
@@ -370,16 +390,21 @@ void PID_autotune(float temp, int extruder, int ncycles) {
 
       if (extruder>=0)
       {
-          ::Kp=Kp;
-          ::Ki=Ki;
-          ::Kd=Kd;
+          PID_PARAM(::Kp, extruder) = Kp;
+          PID_PARAM(::Ki, extruder) = scalePID_i(Ki);
+          PID_PARAM(::Kd, extruder) = scalePID_d(Kd);
+          pid_reset[extruder] = true;
       }
       else
       {
           bedKp=Kp;
-          bedKi=Ki;
-          bedKd=Kd;
+          bedKi=scalePID_i(Ki);
+          bedKd=scalePID_d(Kd);
+          temp_iState_bed = 0;
+          temp_dState_bed = current_temperature_bed;
+          dTerm_bed = 0;
       }
+      updatePID();
       SERIAL_PROTOCOLLNPGM("PID updated, use M500 to save in EEPROM.");
       return;
     }
@@ -678,6 +703,31 @@ void manage_heater() {
 
   millis_t ms = millis();
 
+  #if ENABLED(PIDTEMP) || ENABLED(PIDTEMPBED)
+  // ADC DMA produces samples faster than the interval used to scale Ki and Kd.
+  // Keep consuming samples for safety checks, but run the controllers at PID_dT.
+  static bool pid_clock_started = false;
+  static millis_t next_pid_ms;
+  static unsigned int pid_fraction_us;
+  const unsigned long pid_interval_us = (unsigned long)(PID_dT * 1000000.0 + 0.5);
+  bool update_pid = !pid_clock_started || (int32_t)(ms - next_pid_ms) >= 0;
+  if (update_pid) {
+    if (!pid_clock_started || ms - next_pid_ms >= pid_interval_us / 1000) {
+      next_pid_ms = ms;
+      pid_fraction_us = 0;
+      pid_clock_started = true;
+    }
+    next_pid_ms += pid_interval_us / 1000;
+    pid_fraction_us += pid_interval_us % 1000;
+    if (pid_fraction_us >= 1000) {
+      next_pid_ms++;
+      pid_fraction_us -= 1000;
+    }
+  }
+  #else
+    const bool update_pid = true;
+  #endif
+
   if (auto_send_position_interval>0) {
     // set by M154
     if (ms > last_auto_position_report_ms + auto_send_position_interval) {
@@ -701,10 +751,13 @@ void manage_heater() {
       thermal_runaway_protection(&thermal_runaway_state_machine[e], &thermal_runaway_timer[e], current_temperature[e], target_temperature[e], e, THERMAL_PROTECTION_PERIOD, THERMAL_PROTECTION_HYSTERESIS);
     #endif
 
-    float pid_output = get_pid_output(e);
-
-    // Check if temperature is within the correct range
-    soft_pwm[e] = current_temperature[e] > minttemp[e] && current_temperature[e] < maxttemp[e] ? (int)pid_output >> 1 : 0;
+    if (update_pid) {
+      float pid_output = get_pid_output(e);
+      soft_pwm[e] = current_temperature[e] > minttemp[e] && current_temperature[e] < maxttemp[e] ? (int)pid_output >> 1 : 0;
+    }
+    else if (target_temperature[e] == 0 || current_temperature[e] <= minttemp[e] || current_temperature[e] >= maxttemp[e]) {
+      soft_pwm[e] = 0;
+    }
 
     // Check if the temperature is failing to increase
     #if ENABLED(THERMAL_PROTECTION_HOTENDS)
@@ -783,9 +836,13 @@ void manage_heater() {
     #endif
 
     #if ENABLED(PIDTEMPBED)
-      float pid_output = get_pid_output_bed();
-
-      soft_pwm_bed = current_temperature_bed > BED_MINTEMP && current_temperature_bed < BED_MAXTEMP ? (int)pid_output >> 1 : 0;
+      if (update_pid) {
+        float pid_output = get_pid_output_bed();
+        soft_pwm_bed = current_temperature_bed > BED_MINTEMP && current_temperature_bed < BED_MAXTEMP ? (int)pid_output >> 1 : 0;
+      }
+      else if (target_temperature_bed == 0 || current_temperature_bed <= BED_MINTEMP || current_temperature_bed >= BED_MAXTEMP) {
+        soft_pwm_bed = 0;
+      }
 
     #elif ENABLED(BED_LIMIT_SWITCHING)
       // Check if temperature is within the correct band
@@ -1507,7 +1564,12 @@ void extruder_timer_exec() {//yongzong
     }
     else WRITE_HEATER_BED(LOW);
 #else
-    if (soft_pwm_BED >= (0x80-pwm_count)) {
+    if (soft_pwm[0] == 0 || soft_pwm_0 < pwm_count)
+      WRITE_HEATER_0(LOW);
+
+    if (soft_pwm_bed == 0)
+      WRITE_HEATER_BED(LOW);
+    else if (soft_pwm_BED >= (0x80-pwm_count)) {
         //yongzong: power output limit for M300 heat bed
         if (model==6) WRITE_HEATER_BED((soft_pwm_BED>0 && (pwm_count%3!=0)) ? HIGH : LOW);
         else WRITE_HEATER_BED(soft_pwm_BED > 0 ? HIGH : LOW);
@@ -1517,7 +1579,7 @@ void extruder_timer_exec() {//yongzong
     //#if EXTRUDERS > 1
     if (EXTRUDERS>1)
     {
-      if (soft_pwm_1 < pwm_count) WRITE_HEATER_1(0);
+      if (soft_pwm[1] == 0 || soft_pwm_1 < pwm_count) WRITE_HEATER_1(0);
       /*#if EXTRUDERS > 2
         if (soft_pwm_2 < pwm_count) WRITE_HEATER_2(0);
         #if EXTRUDERS > 3

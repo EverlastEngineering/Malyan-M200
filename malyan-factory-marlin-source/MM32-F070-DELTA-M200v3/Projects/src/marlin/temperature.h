@@ -54,7 +54,7 @@ extern float current_temperature_bed;
 #endif
 
 #if HAS_CONTROLLERFAN
-  extern unsigned char soft_pwm_bed;
+  extern volatile unsigned char soft_pwm_bed;
 #endif
 
 #if ENABLED(PIDTEMP)

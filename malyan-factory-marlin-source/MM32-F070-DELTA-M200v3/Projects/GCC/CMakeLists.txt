@@ -114,8 +114,6 @@ target_compile_options(firmware PRIVATE
     -mcpu=cortex-m0
     -mthumb
     -Os
-    $<$<COMPILE_LANGUAGE:C>:-flto>
-    $<$<COMPILE_LANGUAGE:CXX>:-flto>
     -ffunction-sections
     -fdata-sections
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>
@@ -131,7 +129,6 @@ target_link_options(firmware PRIVATE
     -mcpu=cortex-m0
     -mthumb
     -nostartfiles
-    -flto
     --specs=nano.specs
     --specs=nosys.specs
     "-T${CMAKE_CURRENT_LIST_DIR}/stm32f072_app.ld"
