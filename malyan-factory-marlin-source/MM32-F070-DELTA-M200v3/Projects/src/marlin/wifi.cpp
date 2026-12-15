@@ -397,10 +397,9 @@ void wifi_process()
                 if (Z_PROBE_OFFSET_RANGE_MIN <= f && f <= Z_PROBE_OFFSET_RANGE_MAX) {
                   zprobe_zoffset = f;
                   float diff = zprobe_zoffset - mbl.z_values[0][0];
-                  mbl.z_values[0][0] += diff;
-                  mbl.z_values[0][1] += diff;
-                  mbl.z_values[1][0] += diff;
-                  mbl.z_values[1][1] += diff;
+                  for (int y = 0; y < MESH_NUM_Y_POINTS; y++)
+                    for (int x = 0; x < MESH_NUM_X_POINTS; x++)
+                      mbl.z_values[y][x] += diff;
                   extern void Config_StoreSettings();
                   Config_StoreSettings();
                 }
@@ -859,7 +858,7 @@ void wifi_process()
                 //char rx_buff[256];
                 //extern uint8_t Uart_RX_LCD[];
                 uint16_t rx_len=0;
-                uint32_t wr_len=0;
+                UINT wr_len=0;
 
                 //printf("Download started\n");
                 wifi_download=true;

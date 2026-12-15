@@ -1,6 +1,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "sd.h"
+#include "SPI_MSD0_Driver.h"
 
 /** @addtogroup Utilities
   * @{
@@ -165,6 +166,18 @@ void SD_LowLevel_Init(void)
     SPI_I2S_DMACmd(SPI1, SPI_I2S_DMAReq_Rx, ENABLE);
     SPI_I2S_DMACmd(SPI1, SPI_I2S_DMAReq_Tx, ENABLE);
 }
+
+void SD_LowLevel_DeInit(void)
+{
+  SPI_I2S_DMACmd(SD_SPI, SPI_I2S_DMAReq_Rx, DISABLE);
+  SPI_I2S_DMACmd(SD_SPI, SPI_I2S_DMAReq_Tx, DISABLE);
+  DMA_Cmd(DMA1_Channel2, DISABLE);
+  DMA_Cmd(DMA1_Channel3, DISABLE);
+  SPI_Cmd(SD_SPI, DISABLE);
+  SPI_I2S_DeInit(SD_SPI);
+  RCC_APB2PeriphClockCmd(SD_SPI_CLK, DISABLE);
+}
+
 /**
   * @brief  DeInitializes the SD/SD communication.
   * @param  None

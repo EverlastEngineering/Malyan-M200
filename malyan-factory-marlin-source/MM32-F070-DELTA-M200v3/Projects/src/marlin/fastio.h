@@ -40,7 +40,7 @@
 						GPIO_Init(DIO ##  IO ## _PORT, &GPIO_InitStructure);	\
 						} while (0)//do { GPIO_SetBits(DIO ##  IO ## _PORT, DIO ##  IO ## _PIN);} while (0)
 
-#define _WRITE(IO, v)  do {  GPIO_WriteBit(DIO ##  IO ## _PORT, DIO ##  IO ## _PIN, (BitAction)v); } while (0)
+#define _WRITE(IO, v)  do {  GPIO_WriteBit(DIO ##  IO ## _PORT, DIO ##  IO ## _PIN, (v) ? Bit_SET : Bit_RESET); } while (0)
 #define _READ(IO) GPIO_ReadInputDataBit_filtered(DIO ##  IO ## _PORT, DIO ##  IO ## _PIN)//((bool)( GPIO_ReadInputDataBit(DIO ##  IO ## _PORT, DIO ##  IO ## _PIN)==SET))
 
 /// Read a pin

@@ -72,10 +72,14 @@ extern "C" void USB_main();
 extern "C" void SetSysTick();
 extern void wifi_writeString(char message[]);
 
+#if defined(__ICCARM__)
 __no_init unsigned int MAGIC @ 0x20000400;
+#else
+extern "C" unsigned int MAGIC;
+#endif
 //__no_init char HWVER[4] @ 0x20000410;
 //__no_init const char MACHINE_TYPE[4] @ 0x08001000;
-extern const char MACHINE_TYPE[];
+extern "C" const char MACHINE_TYPE[];
 
 bool unlocked;
 
@@ -118,7 +122,11 @@ uint8_t get_endstop()
     return pin_stat;
 }
 
+#if defined(__ICCARM__)
 void main()
+#else
+void firmware_main()
+#endif
 {
     extern void Config_RetrieveSettings(bool);
     

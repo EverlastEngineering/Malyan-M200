@@ -88,9 +88,15 @@ const char machine_list[][MAX_MACHINE_TYPE_NUM+1]=
 };
 
 const char VERSION[]="5.8";
+#if defined(__ICCARM__)
 __no_init char HWVER[8] @ 0x20000410;
 __no_init const char MACHINE_TYPE[4] @ 0x08001000;
 __no_init const char HW_VER[4] @ 0x08001008;
+#else
+extern char HWVER[8];
+extern const char MACHINE_TYPE[4];
+extern const char HW_VER[4];
+#endif
 
 void get_firmware_info()
 {

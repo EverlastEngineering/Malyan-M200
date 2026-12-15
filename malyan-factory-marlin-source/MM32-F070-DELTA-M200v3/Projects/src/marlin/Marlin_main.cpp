@@ -67,6 +67,10 @@
   #include <SPI.h>
 #endif
 
+#ifndef min
+  #define min(a,b) (((a)<(b))?(a):(b))
+#endif
+
 /**
  * Look here for descriptions of G-codes:
  *  - http://linuxcnc.org/handbook/gcode/g-code.html
@@ -189,7 +193,9 @@
  * M407 - Display measured filament diameter
  * M410 - Quickstop. Abort all the planned moves
  * M420 - Enable/Disable Mesh Leveling (with current values) S1=enable S0=disable
- * M421 - Set a single Z coordinate in the Mesh Leveling grid. X<mm> Y<mm> Z<mm>
+ * M421 - Set a mesh point: X<index> Y<index> Z<mm> [R1 for relative adjustment]
+ * M290 - Babystep Z, or finely adjust Z during manual mesh probing
+ * G29 S1/S2 - Start/capture sensorless manual mesh points; G29 S4 cancels
  * M428 - Set the home_offset logically based on the current_position
  * M500 - Store parameters in EEPROM
  * M501 - Read parameters from EEPROM (if you need reset them after you changed them temporarily).
@@ -2389,7 +2395,7 @@ inline void gcode_G4() {
 
 #endif //FWRETRACT
 
-#if 0
+#if 0//ENABLED(SDSUPPORT)
 void _home()
 {
     bool  homeX = true,
@@ -3131,30 +3137,25 @@ if (axis_known_position[X_AXIS] && axis_known_position[Y_AXIS] && (home_all_axis
       void recal_probe();
       recal_probe();
   }
-  // For manual leveling move back to 0,0
   #if ENABLED(MESH_BED_LEVELING)
-    if (mbl_was_active && (homeZ || home_all_axis)) {
-      //current_position[X_AXIS] = mbl.get_x(0);
-      //current_position[Y_AXIS] = mbl.get_y(0);
-      //set_destination_to_current();
-      //feedrate = homing_feedrate[X_AXIS];
-      //line_to_destination();
-      //st_synchronize();
-      current_position[Z_AXIS] = MESH_HOME_SEARCH_Z;
-      destination[X_AXIS]=0;
-      destination[Y_AXIS]=0;
-      destination[Z_AXIS] = Z_RAISE_BEFORE_HOMING;
-      feedrate = max_feedrate[X_AXIS] * 60;
-      line_to_destination();
-      st_synchronize();
-      
-      current_position[X_AXIS]=0;
-      current_position[Y_AXIS]=0;
-      current_position[Z_AXIS]=Z_RAISE_BEFORE_HOMING;
-  
-      //current_position[Z_AXIS] = MESH_HOME_SEARCH_Z;
-      sync_plan_position();
+    if (mbl_was_active) {
+      if ((homeZ || home_all_axis) && axis_known_position[X_AXIS] && axis_known_position[Y_AXIS]) {
+        set_destination_to_current();
+        destination[Z_AXIS] = MESH_HOME_SEARCH_Z + 2.0f;
+        feedrate = homing_feedrate[Z_AXIS] / 4;
+        line_to_destination();
+        set_current_to_destination();
+        st_synchronize();
+
+        destination[X_AXIS] = mbl.get_x(0);
+        destination[Y_AXIS] = mbl.get_y(0);
+        feedrate = min(homing_feedrate[X_AXIS], homing_feedrate[Y_AXIS]);
+        line_to_destination();
+        set_current_to_destination();
+        st_synchronize();
+      }
       mbl.active = 1;
+      sync_plan_position();
       #if ENABLED(DEBUG_LEVELING_FEATURE)
         if (marlin_debug_flags & DEBUG_LEVELING) {
           print_xyz("mbl_was_active > current_position", current_position);
@@ -3179,6 +3180,7 @@ if (axis_known_position[X_AXIS] && axis_known_position[Y_AXIS] && (home_all_axis
 
 #if ENABLED(MESH_BED_LEVELING)
 
+#if 0 // Legacy endstop-based G29; sensorless manual probing is implemented below.
   //enum MeshLevelingState { MeshReport, MeshStart, MeshNext, MeshSet };
 enum MeshLevelingState { MeshReport, MeshStart, MeshSet };
 
@@ -3222,7 +3224,7 @@ enum MeshLevelingState { MeshReport, MeshStart, MeshSet };
     endstops_hit_on_purpose();
     return r;
   }
-  inline void gcode_G29() {
+  inline void gcode_G29_legacy() {
 
     static int probe_point = -1;
     
@@ -3411,6 +3413,228 @@ enum MeshLevelingState { MeshReport, MeshStart, MeshSet };
         mbl.z_values[iy][ix] = z;
 
     } // switch(state)
+  }
+#endif
+
+  static int mesh_probe_point = -1;
+  static bool mesh_calibration_active = false;
+  static bool mesh_previous_active = false;
+  static float mesh_reference_z = 0;
+  static float mesh_previous_values[MESH_NUM_Y_POINTS][MESH_NUM_X_POINTS];
+
+  static void mesh_manual_move_to_point(const int point) {
+    const int iy = point / MESH_NUM_X_POINTS;
+    const int row_x = point % MESH_NUM_X_POINTS;
+    const int ix = (iy & 1) ? MESH_NUM_X_POINTS - 1 - row_x : row_x;
+
+    set_destination_to_current();
+    destination[Z_AXIS] = MESH_HOME_SEARCH_Z + 2.0f;
+    feedrate = homing_feedrate[Z_AXIS] / 4;
+    line_to_destination();
+    set_current_to_destination();
+    st_synchronize();
+
+    destination[X_AXIS] = mbl.get_x(ix);
+    destination[Y_AXIS] = mbl.get_y(iy);
+    destination[Z_AXIS] = MESH_HOME_SEARCH_Z + 2.0f;
+    feedrate = min(homing_feedrate[X_AXIS], homing_feedrate[Y_AXIS]);
+    line_to_destination();
+    set_current_to_destination();
+    st_synchronize();
+
+    SERIAL_ECHOPAIR("Mesh point ", point + 1);
+    SERIAL_ECHOPAIR("/", MESH_NUM_X_POINTS * MESH_NUM_Y_POINTS);
+    SERIAL_ECHOPAIR(" at X", mbl.get_x(ix));
+    SERIAL_ECHOPAIR(" Y", mbl.get_y(iy));
+    SERIAL_ECHOLNPGM(". Adjust Z, then send G29 S2.");
+  }
+
+  inline void gcode_G29() {
+    const int state = code_seen('S') ? code_value_short() : 0;
+    if (state < 0 || state > 4) {
+      SERIAL_ERRORLNPGM("G29 S must be 0, 1, 2, 3, or 4.");
+      return;
+    }
+
+    int ix, iy;
+    float z;
+
+    switch (state) {
+      case 0:
+        SERIAL_PROTOCOLPGM("Mesh ");
+        SERIAL_PROTOCOLLN(mbl.active ? "enabled" : "disabled");
+        SERIAL_PROTOCOLPGM("Points (Y rows, X columns):\n");
+        for (iy = 0; iy < MESH_NUM_Y_POINTS; iy++) {
+          for (ix = 0; ix < MESH_NUM_X_POINTS; ix++) {
+            SERIAL_PROTOCOL_F(mbl.z_values[iy][ix], 3);
+            SERIAL_PROTOCOLCHAR(' ');
+          }
+          SERIAL_EOL;
+        }
+        if (mesh_calibration_active) {
+          SERIAL_ECHOPAIR("Manual mesh point awaiting capture: ", mesh_probe_point + 1);
+          SERIAL_EOL;
+        }
+        else
+          SERIAL_PROTOCOLLNPGM("Start sensorless manual probing with G29 S1.");
+        break;
+
+      case 1:
+        {
+        extern bool unlocked;
+        if (!unlocked) {
+          SERIAL_ERRORLNPGM("Unlock the printer before starting manual mesh probing.");
+          return;
+        }
+        #if ENABLED(SDSUPPORT)
+          if (sdprinting) {
+            SERIAL_ERRORLNPGM("Cannot start manual mesh probing during an SD print.");
+            return;
+          }
+        #endif
+        if (mesh_calibration_active) {
+          SERIAL_ERRORLNPGM("Manual mesh probing is already active.");
+          return;
+        }
+        st_synchronize();
+        mesh_previous_active = mbl.active;
+        for (iy = 0; iy < MESH_NUM_Y_POINTS; iy++)
+          for (ix = 0; ix < MESH_NUM_X_POINTS; ix++)
+            mesh_previous_values[iy][ix] = mbl.z_values[iy][ix];
+
+        mbl.active = 0;
+        mbl.reset();
+        sync_plan_position();
+        relative_mode = false;
+        gcode_G28();
+
+        if (!axis_known_position[X_AXIS] || !axis_known_position[Y_AXIS] || !axis_known_position[Z_AXIS]) {
+          SERIAL_ERRORLNPGM("Unable to home all axes; previous mesh restored.");
+          for (iy = 0; iy < MESH_NUM_Y_POINTS; iy++)
+            for (ix = 0; ix < MESH_NUM_X_POINTS; ix++)
+              mbl.z_values[iy][ix] = mesh_previous_values[iy][ix];
+          mbl.active = mesh_previous_active;
+          sync_plan_position();
+          return;
+        }
+
+        mesh_calibration_active = true;
+        mesh_probe_point = 0;
+        mesh_reference_z = 0;
+        SERIAL_PROTOCOLLNPGM("Use paper and M290 Z+/-0.025 to adjust Z at each point.");
+        mesh_manual_move_to_point(mesh_probe_point);
+        break;
+        }
+
+      case 2:
+        if (!mesh_calibration_active || mesh_probe_point < 0) {
+          SERIAL_ERRORLNPGM("Start manual mesh probing with G29 S1 first.");
+          return;
+        }
+        st_synchronize();
+        iy = mesh_probe_point / MESH_NUM_X_POINTS;
+        ix = mesh_probe_point % MESH_NUM_X_POINTS;
+        if (iy & 1) ix = MESH_NUM_X_POINTS - 1 - ix;
+        if (fabs(current_position[X_AXIS] - mbl.get_x(ix)) > 0.1f
+            || fabs(current_position[Y_AXIS] - mbl.get_y(iy)) > 0.1f) {
+          SERIAL_ERRORLNPGM("Return to the current mesh point before capturing it.");
+          return;
+        }
+        if (current_position[Z_AXIS] < MESH_HOME_SEARCH_Z - 1.0f
+            || current_position[Z_AXIS] > MESH_HOME_SEARCH_Z + 2.0f) {
+          SERIAL_ERRORLNPGM("Mesh point Z is outside the safe adjustment range.");
+          return;
+        }
+        mbl.set_z(ix, iy, current_position[Z_AXIS]);
+        if (mesh_probe_point == 0)
+          mesh_reference_z = current_position[Z_AXIS];
+        mesh_probe_point++;
+
+        if (mesh_probe_point < MESH_NUM_X_POINTS * MESH_NUM_Y_POINTS) {
+          relative_mode = false;
+          mesh_manual_move_to_point(mesh_probe_point);
+        }
+        else {
+          set_destination_to_current();
+          destination[Z_AXIS] = MESH_HOME_SEARCH_Z + 2.0f;
+          feedrate = homing_feedrate[Z_AXIS] / 4;
+          line_to_destination();
+          set_current_to_destination();
+          st_synchronize();
+
+          bool mesh_valid = true;
+          for (iy = 0; iy < MESH_NUM_Y_POINTS; iy++) {
+            for (ix = 0; ix < MESH_NUM_X_POINTS; ix++) {
+              const float correction = mbl.z_values[iy][ix] - mesh_reference_z;
+              if (correction < -2.0f || correction > 2.0f) mesh_valid = false;
+              mbl.z_values[iy][ix] = correction;
+            }
+          }
+
+          mesh_calibration_active = false;
+          mesh_probe_point = -1;
+          relative_mode = false;
+          if (!mesh_valid) {
+            for (iy = 0; iy < MESH_NUM_Y_POINTS; iy++)
+              for (ix = 0; ix < MESH_NUM_X_POINTS; ix++)
+                mbl.z_values[iy][ix] = mesh_previous_values[iy][ix];
+            mbl.active = mesh_previous_active;
+            sync_plan_position();
+            SERIAL_ERRORLNPGM("Mesh correction exceeds +/-2 mm; previous mesh restored.");
+            return;
+          }
+          mbl.active = 1;
+          sync_plan_position();
+          SERIAL_PROTOCOLLNPGM("Manual mesh complete. Use M500 to save it.");
+        }
+        break;
+
+      case 3:
+        if (!code_seen('X') || !code_has_value()) {
+          SERIAL_ERRORLNPGM("G29 S3 requires X, Y, and Z.");
+          return;
+        }
+        ix = code_value_long() - 1;
+        if (!code_seen('Y') || !code_has_value()) {
+          SERIAL_ERRORLNPGM("G29 S3 requires X, Y, and Z.");
+          return;
+        }
+        iy = code_value_long() - 1;
+        if (!code_seen('Z') || !code_has_value()) {
+          SERIAL_ERRORLNPGM("G29 S3 requires X, Y, and Z.");
+          return;
+        }
+        z = code_value();
+        if (ix < 0 || ix >= MESH_NUM_X_POINTS || iy < 0 || iy >= MESH_NUM_Y_POINTS) {
+          SERIAL_ERRORLNPGM("G29 S3 point index is out of range.");
+          return;
+        }
+        if (z < -2.0f || z > 2.0f) {
+          SERIAL_ERRORLNPGM("G29 S3 correction must be between -2 and 2 mm.");
+          return;
+        }
+        st_synchronize();
+        mbl.set_z(ix, iy, z);
+        if (mbl.active) sync_plan_position();
+        break;
+
+      case 4:
+        if (!mesh_calibration_active) {
+          SERIAL_ERRORLNPGM("No manual mesh session is active.");
+          return;
+        }
+        st_synchronize();
+        for (iy = 0; iy < MESH_NUM_Y_POINTS; iy++)
+          for (ix = 0; ix < MESH_NUM_X_POINTS; ix++)
+            mbl.z_values[iy][ix] = mesh_previous_values[iy][ix];
+        mbl.active = mesh_previous_active;
+        mesh_calibration_active = false;
+        mesh_probe_point = -1;
+        relative_mode = false;
+        sync_plan_position();
+        SERIAL_PROTOCOLLNPGM("Manual mesh cancelled; previous mesh restored.");
+        break;
+    }
   }
 
 #elif ENABLED(AUTO_BED_LEVELING_FEATURE)
@@ -3978,10 +4202,9 @@ SERIAL_ECHOLN("run_z_probe > current_position1"); SERIAL_ECHOLN(st_get_position_
       current_position[Z_AXIS] = st_get_position_mm(Z_AXIS);
       sync_plan_position();
 
-        //if (marlin_debug_flags & DEBUG_LEVELING) 
-        {
+        #if ENABLED(DEBUG_LEVELING_FEATURE)
           print_xyz("run_z_probe > current_position", current_position);
-        }
+        #endif
   }
 
 /**
@@ -4153,6 +4376,14 @@ inline void gcode_M17() {
    * M24: Start SD Print
    */
   inline void gcode_M24() {
+
+    #if ENABLED(MESH_BED_LEVELING)
+      if (mesh_calibration_active) {
+        SERIAL_ERROR_START;
+        SERIAL_ERRORLNPGM("Finish or cancel manual mesh probing before starting an SD print.");
+        return;
+      }
+    #endif
 
     card.startFileprint();
     print_job_start_ms = millis();
@@ -6115,32 +6346,120 @@ inline void gcode_M410() { quickStop(); }
   /**
    * M420: Enable/Disable Mesh Bed Leveling
    */
-  inline void gcode_M420() { if (code_seen('S') && code_has_value()) mbl.active = !!code_value_short(); }
+  inline void gcode_M420() {
+    if (code_seen('S') && code_has_value()) {
+      if (mesh_calibration_active) {
+        SERIAL_ERROR_START;
+        SERIAL_ERRORLNPGM("Finish or cancel manual mesh probing before changing mesh state.");
+        return;
+      }
+      st_synchronize();
+      mbl.active = !!code_value_short();
+      sync_plan_position();
+      SERIAL_ECHOLN(mbl.active ? "Mesh bed leveling enabled." : "Mesh bed leveling disabled.");
+    }
+  }
 
   /**
-   * M421: Set a single Mesh Bed Leveling Z coordinate
+   * M421: Set or adjust one mesh point. R1 makes Z relative to its current value.
    */
   inline void gcode_M421() {
-    float x, y, z;
-    bool err = false, hasX, hasY, hasZ;
-    if ((hasX = code_seen('X'))) x = code_value();
-    if ((hasY = code_seen('Y'))) y = code_value();
-    if ((hasZ = code_seen('Z'))) z = code_value();
-
-    if (!hasX || !hasY || !hasZ) {
+    if (mesh_calibration_active) {
       SERIAL_ERROR_START;
-      SERIAL_ERRORLNPGM(MSG_ERR_M421_REQUIRES_XYZ);
-      err = true;
+      SERIAL_ERRORLNPGM("Use M290 and G29 S2 while manual mesh probing is active.");
+      return;
     }
 
-    if (x >= MESH_NUM_X_POINTS || y >= MESH_NUM_Y_POINTS) {
+    if (!code_seen('X') || !code_has_value()) {
       SERIAL_ERROR_START;
-      SERIAL_ERRORLNPGM(MSG_ERR_MESH_INDEX_OOB);
-      err = true;
+      SERIAL_ERRORLNPGM("M421 requires X, Y, and Z.");
+      return;
+    }
+    const int     ix = code_value_long();
+
+    if (!code_seen('Y') || !code_has_value()) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M421 requires X, Y, and Z.");
+      return;
+    }
+    const int     iy = code_value_long();
+
+    if (!code_seen('Z') || !code_has_value()) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M421 requires X, Y, and Z.");
+      return;
+    }
+    const float z = code_value();
+    const bool has_relative = code_seen('R');
+    if (has_relative && !code_has_value()) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M421 R requires a value.");
+      return;
+    }
+    const bool relative = has_relative && code_value_short() != 0;
+
+    if (ix < 0 || ix >= MESH_NUM_X_POINTS || iy < 0 || iy >= MESH_NUM_Y_POINTS) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M421 mesh point index out of range.");
+      return;
+    }
+    if (relative && (z < -0.25f || z > 0.25f)) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M421 relative adjustment must be between -0.25 and 0.25 mm.");
+      return;
+    }
+    const float updated_z = relative ? mbl.z_values[iy][ix] + z : z;
+    if (updated_z < -2.0f || updated_z > 2.0f) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M421 mesh point must remain between -2 and 2 mm.");
+      return;
     }
 
-    //if (!err) mbl.set_z(mbl.select_x_index(x), mbl.select_y_index(y), z);
-    if (!err) mbl.set_z(x, y, z);
+    st_synchronize();
+    mbl.set_z(ix, iy, updated_z);
+    if (mbl.active) sync_plan_position();
+    SERIAL_ECHOPAIR("Mesh point X", ix);
+    SERIAL_ECHOPAIR(" Y", iy);
+    SERIAL_ECHOPAIR(" Z", mbl.z_values[iy][ix]);
+    SERIAL_EOL;
+  }
+
+  inline void gcode_M290() {
+    if (!code_seen('Z') || !code_has_value()) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M290 requires a Z adjustment.");
+      return;
+    }
+
+    const float adjustment = code_value();
+    if (adjustment < -0.25f || adjustment > 0.25f) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("M290 adjustment must be between -0.25 and 0.25 mm.");
+      return;
+    }
+
+    st_synchronize();
+    #if ENABLED(MESH_BED_LEVELING)
+      if (mesh_calibration_active) {
+        const float target_z = current_position[Z_AXIS] + adjustment;
+        if (target_z < MESH_HOME_SEARCH_Z - 1.0f || target_z > MESH_HOME_SEARCH_Z + 2.0f) {
+          SERIAL_ERROR_START;
+          SERIAL_ERRORLNPGM("M290 mesh-probing Z is outside the safe adjustment range.");
+          return;
+        }
+        set_destination_to_current();
+        destination[Z_AXIS] = target_z;
+        feedrate = homing_feedrate[Z_AXIS] / 10;
+        line_to_destination();
+        set_current_to_destination();
+        st_synchronize();
+        SERIAL_ECHOPAIR("Manual mesh Z: ", current_position[Z_AXIS]);
+        SERIAL_EOL;
+        return;
+      }
+    #endif
+
+    babystepsTodo[Z_AXIS] += (int)round(adjustment * axis_steps_per_unit[Z_AXIS]);
   }
 
 #endif
@@ -6197,6 +6516,13 @@ inline void gcode_M428() {
  * M500: Store settings in EEPROM
  */
 inline void gcode_M500() {
+  #if ENABLED(MESH_BED_LEVELING)
+    if (mesh_calibration_active) {
+      SERIAL_ERROR_START;
+      SERIAL_ERRORLNPGM("Finish or cancel manual mesh probing before saving settings.");
+      return;
+    }
+  #endif
   Config_StoreSettings();
 }
 
@@ -6731,10 +7057,9 @@ void recal_probe()
             else zprobe_zoffset = distance+0.5f;
             
             float diff = zprobe_zoffset - mbl.z_values[0][0];
-            mbl.z_values[0][0] += diff;
-            mbl.z_values[0][1] += diff;
-            mbl.z_values[1][0] += diff;
-            mbl.z_values[1][1] += diff;
+            for (int y = 0; y < MESH_NUM_Y_POINTS; y++)
+              for (int x = 0; x < MESH_NUM_X_POINTS; x++)
+                mbl.z_values[y][x] += diff;
             
             Config_StoreSettings();
             
@@ -6759,10 +7084,9 @@ void recal_probe()
         zprobe_zoffset = value;
         //delay(10);
         float diff = zprobe_zoffset - mbl.z_values[0][0];
-        mbl.z_values[0][0] += diff;
-        mbl.z_values[0][1] += diff;
-        mbl.z_values[1][0] += diff;
-        mbl.z_values[1][1] += diff;
+        for (int y = 0; y < MESH_NUM_Y_POINTS; y++)
+          for (int x = 0; x < MESH_NUM_X_POINTS; x++)
+            mbl.z_values[y][x] += diff;
         //
         SERIAL_ECHOPGM(MSG_OK);
       }
@@ -7313,8 +7637,8 @@ void process_next_command() {
             }
             break;
             
-              
         default:
+            break;
     }
     
     return;
@@ -7379,16 +7703,12 @@ void process_next_command() {
         extern bool unlocked;
         
         if (unlocked==true) gcode_G28();
-#if ENABLED(MESH_BED_LEVELING)
-        mbl.active = 1;
-#endif
         //if (homeZ) enqueuecommands_P(PSTR("G1 Z0"));
         break;
 
       #if ENABLED(AUTO_BED_LEVELING_FEATURE) || ENABLED(MESH_BED_LEVELING)
         case 29: // G29 Detailed Z probe, probes the bed at 3 or more points.
           gcode_G29();
-          disable_all_steppers();
           break;
       #endif
           
@@ -7634,6 +7954,12 @@ void process_next_command() {
       case 155: // M155 - Temperature Auto-Report
         gcode_M155();
         break;
+
+      #if ENABLED(BABYSTEPPING) && ENABLED(MESH_BED_LEVELING)
+        case 290: // M290 - Babystep Z or adjust Z during manual mesh probing
+          gcode_M290();
+          break;
+      #endif
 
       case 200: // M200 D<millimeters> set filament diameter and set E axis units to cubic millimeters (use S0 to set back to millimeters).
         gcode_M200();

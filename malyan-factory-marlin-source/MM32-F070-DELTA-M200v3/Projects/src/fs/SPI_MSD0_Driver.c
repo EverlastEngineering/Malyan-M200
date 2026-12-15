@@ -16,6 +16,7 @@
   */
 /* Includes ------------------------------------------------------------------*/
 #include "SPI_MSD0_Driver.h"
+#include "sd.h"
 #include <stdio.h>
 //#define PRINT_INFO  1
 

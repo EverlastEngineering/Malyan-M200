@@ -17,6 +17,7 @@
 #define cli() __disable_irq()
 #define sei() __enable_irq()
 extern void delay(unsigned long ms);
+extern void delayMicroseconds(unsigned int us);
 #define constrain(amt,low,high) ((amt)<(low)?(low):((amt)>(high)?(high):(amt)))
 #define square(x) (x*x)
 #define stepper_timer_set(t)    TIM_SetAutoreload(TIM1,t)
@@ -31,9 +32,6 @@ extern void delay(unsigned long ms);
    ({ __typeof__ (a) _a = (a); \
        __typeof__ (b) _b = (b); \
      _a < _b ? _a : _b; })*/
-#define min(a,b) (((a)<(b))?(a):(b))
-#define max(a,b) (((a)>(b))?(a):(b))
-
 #define F_CPU   48000000
 
 /**
@@ -87,6 +85,9 @@ typedef unsigned long millis_t;
 */
 //#include "WString.h"
 #include "string.h"
+
+#define min(a,b) (((a)<(b))?(a):(b))
+#define max(a,b) (((a)>(b))?(a):(b))
 
 #ifdef USBCON
   #if ENABLED(BLUETOOTH)

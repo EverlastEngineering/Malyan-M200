@@ -42,6 +42,20 @@
 #include <string>
 #include <vector>
 
+using std::string;
+using std::vector;
+
+class TinyJSStringBuilder {
+public:
+    TinyJSStringBuilder &operator<<(const string &text);
+    TinyJSStringBuilder &operator<<(const char *text);
+    TinyJSStringBuilder &operator<<(int number);
+    const string &str() const;
+
+private:
+    string contents;
+};
+
 #define TRACE
 
 #ifndef TRACE
@@ -254,7 +268,7 @@ public:
 
     void trace(string indentStr = "", const string &name = ""); ///< Dump out the contents of this using trace
     string getFlagsAsString(); ///< For debugging - just dump a string version of the flags
-    void getJSON(ostringstream &destination, const string linePrefix=""); ///< Write out all the JS code needed to recreate this script variable to the stream (as JSON)
+    void getJSON(TinyJSStringBuilder &destination, const string linePrefix=""); ///< Write out all the JS code needed to recreate this script variable to the stream (as JSON)
     void setCallback(JSCallback callback, void *userdata); ///< Set the callback for native functions
 
     CScriptVarLink *firstChild;

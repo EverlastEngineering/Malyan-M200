@@ -1,0 +1,18 @@
+.rate .center-block { width: 320px; }
+
+#bed-mesh { margin-bottom: 20px; }
+.mesh-actions { margin: 10px 0; }
+.mesh-actions button { margin: 2px; }
+.mesh-grid { max-width: 600px; margin: 0 auto; }
+.mesh-grid-row {
+    display: flex;
+    justify-content: center;
+}
+.mesh-point {
+    flex: 1;
+    min-width: 0;
+    padding: 5px;
+    border: 1px solid #e3e3e3;
+    text-align: center;
+}
+.mesh-point button { margin-left: 4px; }

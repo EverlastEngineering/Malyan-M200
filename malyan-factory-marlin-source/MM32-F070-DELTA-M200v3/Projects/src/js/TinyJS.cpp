@@ -121,6 +121,9 @@
 
 #include "TinyJS.h"
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define ASSERT(X) assert(X)
 /* Frees the given link IF it isn't owned by anything else */
@@ -130,14 +133,42 @@
 #define CREATE_LINK(LINK, VAR) { if (!LINK || LINK->owned) LINK = new CScriptVarLink(VAR); else LINK->replaceWith(VAR); }
 
 #include <string>
-//#include <string.h>
-#include <sstream>
-//#include <cstdlib>
-//#include <stdio.h>
 
 #define vsprintf_s vsnprintf
 #define sprintf_s snprintf
 #define _strdup strdup
+
+TinyJSStringBuilder &TinyJSStringBuilder::operator<<(const string &text) {
+    contents += text;
+    return *this;
+}
+
+TinyJSStringBuilder &TinyJSStringBuilder::operator<<(const char *text) {
+    contents += text;
+    return *this;
+}
+
+TinyJSStringBuilder &TinyJSStringBuilder::operator<<(int number) {
+    char buffer[12];
+    char *end = buffer + sizeof(buffer);
+    char *cursor = end;
+    unsigned int magnitude = static_cast<unsigned int>(number);
+    const bool negative = number < 0;
+    if (negative)
+        magnitude = 0u - magnitude;
+    do {
+        *--cursor = static_cast<char>('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude);
+    if (negative)
+        *--cursor = '-';
+    contents.append(cursor, end - cursor);
+    return *this;
+}
+
+const string &TinyJSStringBuilder::str() const {
+    return contents;
+}
 
 #ifdef _WIN32
 #ifdef _DEBUG
@@ -335,7 +366,7 @@ void CScriptLex::reset() {
 
 void CScriptLex::match(int expected_tk) {
     if (tk!=expected_tk) {
-        ostringstream errorString;
+        TinyJSStringBuilder errorString;
         errorString << "Got " << getTokenStr(tk) << " expected " << getTokenStr(expected_tk)
          << " at " << getPosition(tokenStart);
         /*throw*/ new CScriptException(errorString.str());
@@ -393,7 +424,7 @@ string CScriptLex::getTokenStr(int token) {
         case LEX_R_NEW : return "new";
     }
 
-    ostringstream msg;
+    TinyJSStringBuilder msg;
     msg << "?[" << token << "]";
     return msg.str();
 }
@@ -1205,7 +1236,7 @@ string CScriptVar::getParsableString() {
   if (isNumeric())
     return getString();
   if (isFunction()) {
-    ostringstream funcStr;
+    TinyJSStringBuilder funcStr;
     funcStr << "function (";
     // get list of parameters
     CScriptVarLink *link = firstChild;
@@ -1226,7 +1257,7 @@ string CScriptVar::getParsableString() {
   return "undefined";
 }
 
-void CScriptVar::getJSON(ostringstream &destination, const string linePrefix) {
+void CScriptVar::getJSON(TinyJSStringBuilder &destination, const string linePrefix) {
    if (isObject()) {
       string indentedLinePrefix = linePrefix+"  ";
       // children - handle with bracketed list

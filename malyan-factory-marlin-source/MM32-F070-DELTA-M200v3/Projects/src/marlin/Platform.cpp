@@ -342,7 +342,11 @@ extern "C" void DMA1_Channel1_IRQHandler(void)
 
 //Page 127 0x0801 FC00 - 0x0801 FFFF 1 Kbyte
 #define EEPROM_ADDRESS  0x0801FC00
+#if defined(__ICCARM__)
 __no_init uint16_t eeprom[512]@EEPROM_ADDRESS;
+#else
+extern "C" uint16_t eeprom[512];
+#endif
 
 void eeprom_write_byte(uint16_t pos, uint8_t value)
 {

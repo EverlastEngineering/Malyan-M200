@@ -298,7 +298,7 @@ bool CardReader::openFile(char* name, bool read, bool replace_current/*=true*/) 
         SERIAL_ERRORPGM("trying to call sub-gcode files with too many levels. MAX level is:");
         SERIAL_ERRORLN(SD_PROCEDURE_DEPTH);
         kill(PSTR(MSG_KILLED));
-        return;
+        return false;
       }
 
       SERIAL_ECHO_START;
@@ -500,7 +500,7 @@ uint16_t CardReader::getnrfilenames()
   {
       abspath[0]=0;
       ret=f_opendir(&dp,"\\");
-      if (ret!=FR_OK) return;
+      if (ret!=FR_OK) return 0;
   }
 
   do {
@@ -536,7 +536,7 @@ retry:
   {
       abspath[0]=0;
       ret=f_opendir(&dp,"\\");
-      if (ret!=FR_OK) return;
+      if (ret!=FR_OK) return 0;
   }
 
   do {

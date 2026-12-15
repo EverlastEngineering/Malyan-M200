@@ -31,7 +31,6 @@
 #include "TinyJS_Functions.h"
 #include <math.h>
 #include <cstdlib>
-#include <sstream>
 
 // ----------------------------------------------- Actual Functions
 void scTrace(CScriptVar *c, void *userdata) {
@@ -146,7 +145,7 @@ void scIntegerValueOf(CScriptVar *c, void *) {
 }
 
 void scJSONStringify(CScriptVar *c, void *) {
-    ostringstream result;
+    TinyJSStringBuilder result;
     c->getParameter("obj")->getJSON(result);
     c->getReturnVar()->setString(result.str());
 }
@@ -209,7 +208,7 @@ void scArrayJoin(CScriptVar *c, void *data) {
   string sep = c->getParameter("separator")->getString();
   CScriptVar *arr = c->getParameter("this");
 
-  ostringstream sstr;
+  TinyJSStringBuilder sstr;
   int l = arr->getArrayLength();
   for (int i=0;i<l;i++) {
     if (i>0) sstr << sep;

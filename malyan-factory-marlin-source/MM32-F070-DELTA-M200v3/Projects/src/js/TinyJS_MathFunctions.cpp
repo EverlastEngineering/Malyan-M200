@@ -30,7 +30,6 @@
 
 #include <math.h>
 #include <cstdlib>
-#include <sstream>
 #include "TinyJS_MathFunctions.h"
 
 #define k_E                 exp(1.0)
